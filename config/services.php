@@ -40,6 +40,11 @@ return [
         'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
     ],
 
+    // API de l'assistant (routes/api.php). Désactivée tant que le jeton est absent.
+    'agent' => [
+        'token' => env('AGENT_API_TOKEN'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

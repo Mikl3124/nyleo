@@ -28,3 +28,10 @@ Application Laravel 13 + Filament 5 de gestion de l'activité de dessinateur (DP
 - Les e-mails clients marqués par `App\Support\MailTracking::tag()` (devis, factures, plans, relances) reçoivent un pixel d'ouverture et des liens suivis (`/m/{token}/…`) au moment de l'envoi. Les Cci (dont la copie automatique de Mickaël) partent dans un exemplaire séparé, sans suivi, avec `?copie=1` sur les liens.
 - Actions du client dans `client_activities` via `App\Services\ClientTracking::record()` : jamais pour un admin connecté, la copie de Mickaël ou un robot. Affichage : `ClientTrackingWidget` (devis, facture, dossier, client) et colonne « Suivi client » (`TrackingSummary`).
 - « Télécharger le PDF » : lien signé `files.download`, sans connexion, valable 120 jours.
+
+## API de l'assistant
+
+- `routes/api.php` → `Api\AgentController`, sous `/api/agent`, protégée par le jeton `AGENT_API_TOKEN` (middleware `AgentToken` ; sans jeton configuré, l'API répond 404). `GET /api/agent/` décrit les routes et les valeurs possibles.
+- Elle donne un dossier complet (client et naissance, terrain, cadastre, documents à télécharger, devis, factures, journal, `manque_pour_depot`) et permet de compléter le suivi : champs listés dans `AgentController::DOSSIER_FIELDS` / `CLIENT_FIELDS`, note au journal, dépôt en mairie, ajout d'un document.
+- Les données du CERFA sans champ propre (co-demandeur, emprise, surfaces de plancher, stationnement…) vont dans `dossiers.cerfa_data` (clé `cerfa` de l'API, fusionnée à chaque envoi).
+- Le dépôt par l'API ne prévient le client que si `prevenir_client` vaut vrai. Aucun e-mail client ne part sans cela.

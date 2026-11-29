@@ -47,6 +47,7 @@ class Dossier extends Model
             'commission_paid' => 'boolean',
             'commission_paid_at' => 'date',
             'commissionable' => 'boolean',
+            'cerfa_data' => 'array',
         ];
     }
 
