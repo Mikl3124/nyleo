@@ -17,6 +17,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -67,14 +68,54 @@ class SendEmailAction
             });
     }
 
+    /**
+     * « Renvoyer les plans modifiés » : nouvelle version des plans (PDF) + facture à régler du dossier,
+     * avec le bouton « Consulter ma facture » où le client paie par carte.
+     */
+    public static function forRevisedPlans(Dossier $dossier): Action
+    {
+        $invoices = $dossier->invoices()->whereNotNull('number')->where('type', '!=', 'avoir')
+            ->whereIn('status', ['emise', 'partiellement_payee'])->orderBy('issue_date')->orderBy('id')->get();
+        $template = fn (?int $id) => EmailTemplates::forRevisedPlans($dossier, $id ? $invoices->firstWhere('id', $id) : null);
+
+        return self::base('resendPlans', $dossier, withPlansUpload: true, withCard: false, extra: [
+            Select::make('invoice_id')->label('Facture à joindre (avec le bouton « Consulter ma facture » pour la régler)')
+                ->options($invoices->mapWithKeys(fn (Invoice $i) => [$i->id => $i->title().' — reste '.money($i->remaining())])->all())
+                ->placeholder('Aucune facture')->visible($invoices->isNotEmpty())->live()
+                ->afterStateUpdated(function ($state, Set $set) use ($template) {
+                    $t = $template($state ? (int) $state : null);
+                    $set('subject', $t['subject']);
+                    $set('body', $t['body']);
+                })
+                ->helperText('Pour facturer la modification en plus, crée d\'abord la facture dans le dossier : elle apparaîtra ici.'),
+            Toggle::make('ask_validation')->label('Demander au client de valider ces plans dans son espace')
+                ->helperText('Le client retrouve les boutons « Je valide les plans » et « Je souhaite une modification ».'),
+        ])
+            ->label('Renvoyer les plans modifiés')
+            ->icon(Heroicon::OutlinedArrowPath)
+            ->modalHeading('Renvoyer les plans modifiés au client')
+            ->modalDescription($invoices->isEmpty()
+                ? 'Aucune facture à régler dans ce dossier : seuls les plans sont envoyés.'
+                : 'Les plans partent avec la facture à régler. Le client la paie par carte depuis le bouton « Consulter ma facture », ou par virement.')
+            ->fillForm(fn () => self::defaults($dossier->client->email, $template($invoices->first()?->id), $dossier, false) + [
+                'include_link' => true,
+                'invoice_id' => $invoices->first()?->id,
+                'ask_validation' => $dossier->documents()->where('requires_validation', true)->exists(),
+            ])
+            ->action(fn (array $data) => self::run(
+                fn () => DocumentMailer::sendRevisedPlans($dossier->refresh(), $data), 'Plans modifiés envoyés à '.$data['to']));
+    }
+
     /** Case « Paiement par carte » cochée d'office sur les factures à régler (si Stripe est configuré). */
     private static function cardByDefault(Invoice $invoice): bool
     {
         return ! $invoice->isCreditNote() && $invoice->status->value !== 'payee';
     }
 
-    private static function base(string $name, ?Dossier $dossier, bool $withPlansUpload = false): Action
+    /** $withCard : case « Paiement par carte » (par défaut, là où l'on peut déposer des plans). $extra : champs ajoutés sous le message. */
+    private static function base(string $name, ?Dossier $dossier, bool $withPlansUpload = false, ?bool $withCard = null, array $extra = []): Action
     {
+        $withCard ??= $withPlansUpload;
         $documents = $dossier
             ? $dossier->documents()->latest()->get()->mapWithKeys(fn ($d) => [$d->id => $d->category->label().' — '.$d->displayName()
                 .(PlanAccess::isProtected($d) ? ' · consultation en ligne avec filigrane (téléchargeable une fois la facture réglée)' : '')])->all()
@@ -95,9 +136,10 @@ class SendEmailAction
                 TextInput::make('subject')->label('Objet')->required()->maxLength(250),
                 Textarea::make('body')->label('Message')->rows(14)->required()
                     ->helperText('Ta signature est ajoutée automatiquement à la fin. Une ligne commençant par « - » devient une puce.'),
+                ...$extra,
                 Grid::make(['default' => 1, 'md' => 2])->schema([
                     Toggle::make('card_payment')->label('Paiement par carte bancaire (bouton « Payer par carte »)')
-                        ->visible($withPlansUpload)->live()
+                        ->visible($withCard)->live()
                         ->helperText(CardPayment::enabled() ? null : 'Stripe n\'est pas encore configuré : le bouton apparaîtra dès que la clé Stripe sera ajoutée sur le serveur.')
                         ->afterStateUpdated(fn ($state, Get $get, Set $set) => $set('body', EmailTemplates::withCardLine((string) $get('body'), (bool) $state && CardPayment::enabled())))
                         ->columnSpanFull(),

@@ -127,6 +127,22 @@ class Client extends Authenticatable
             : trim($this->first_name.' '.$this->last_name);
     }
 
+    /** Nom de famille en capitales, pour retrouver un client d'un coup d'œil dans les listes (société pour un professionnel). */
+    public function getUpperNameAttribute(): string
+    {
+        return mb_strtoupper(trim((string) ($this->type === 'professionnel' && $this->company_name ? $this->company_name : $this->last_name)));
+    }
+
+    /** Prénom affiché après le nom dans les listes : « MARTIN Jean ». Vide pour une société. */
+    public function getListFirstNameAttribute(): string
+    {
+        if ($this->type === 'professionnel' && $this->company_name) {
+            return '';
+        }
+
+        return mb_convert_case(mb_strtolower(trim((string) $this->first_name)), MB_CASE_TITLE);
+    }
+
     public function fullAddress(): string
     {
         return trim(collect([$this->address, trim($this->postal_code.' '.$this->city)])->filter()->implode("\n"));

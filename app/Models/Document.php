@@ -61,6 +61,13 @@ class Document extends Model
         return $this->requires_validation && ! $this->validated_at && ! $this->change_requested_at;
     }
 
+    /** Une modification a été demandée et n'a pas été suivie d'une validation. */
+    public function hasPendingChangeRequest(): bool
+    {
+        return $this->change_requested_at !== null
+            && (! $this->validated_at || $this->change_requested_at->gte($this->validated_at));
+    }
+
     public function displayName(): string
     {
         return $this->name.($this->version ? ' (V'.$this->version.')' : '');

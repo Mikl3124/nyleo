@@ -12,6 +12,7 @@ use App\Filament\Resources\Partners\PartnerResource;
 use App\Filament\Resources\Partners\RelationManagers\DossiersRelationManager;
 use App\Filament\Support\DeleteActions;
 use App\Filament\Widgets\TodoDossiers;
+use App\Models\Client;
 use App\Models\Dossier;
 use App\Support\SiteContent;
 use BackedEnum;
@@ -36,6 +37,7 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use UnitEnum;
 
@@ -248,18 +250,48 @@ class DossierResource extends Resource
         ]);
     }
 
+    /** « MARTIN Jean - Périgueux » : nom en capitales et en gras, commune du projet (à défaut celle du client). */
+    public static function clientCityHtml(Dossier $dossier): HtmlString
+    {
+        $client = $dossier->client;
+        $city = trim((string) ($dossier->site_city ?: $client?->city));
+        $first = (string) $client?->list_first_name;
+
+        return new HtmlString(
+            '<span class="nyleo-client"><strong>'.e($client?->upper_name ?: '—').'</strong>'
+            .($first !== '' ? ' '.e($first) : '')
+            .($city !== '' ? ' <span class="nyleo-client-city">- '.e($city).'</span>' : '')
+            .'</span>'
+        );
+    }
+
     public static function table(Table $table): Table
     {
         return $table
             ->defaultSort('updated_at', 'desc')
+            ->modifyQueryUsing(fn (Builder $query) => $query->with('client'))
             ->columns([
                 // Liste compacte : toutes les colonnes doivent tenir sur un écran d'ordinateur.
                 // Les textes longs sont coupés à 2 lignes, le texte complet s'affiche au survol et sur la fiche.
+                // « NOM Prénom - Ville » en gros (demande de Mickaël, 2026-12-04) : c'est par le nom qu'il retrouve un dossier.
+                // Le projet passe dessous ; la recherche couvre le nom, le prénom, la société, le projet et la commune.
+                TextColumn::make('client_city')->label('Client - Ville')->html()
+                    ->state(fn (Dossier $r) => static::clientCityHtml($r))
+                    ->description(fn (Dossier $r) => Str::limit((string) $r->title, 44))
+                    ->tooltip(fn (Dossier $r) => mb_strlen((string) $r->title) > 44 ? $r->title : null)
+                    ->searchable(query: fn (Builder $query, string $search) => $query
+                        ->where('title', 'like', "%{$search}%")
+                        ->orWhere('site_city', 'like', "%{$search}%")
+                        ->orWhereHas('client', fn (Builder $client) => $client
+                            ->where('last_name', 'like', "%{$search}%")
+                            ->orWhere('first_name', 'like', "%{$search}%")
+                            ->orWhere('company_name', 'like', "%{$search}%")))
+                    ->sortable(query: fn (Builder $query, string $direction) => $query->orderBy(
+                        Client::query()->selectRaw("case when type = 'professionnel' and company_name <> '' then company_name else last_name end")->whereColumn('clients.id', 'dossiers.client_id')->limit(1),
+                        $direction,
+                    ))
+                    ->extraAttributes(['class' => 'nyleo-col-client']),
                 TextColumn::make('reference')->label('Réf.')->searchable()->sortable(),
-                TextColumn::make('title')->label('Projet')->searchable(['title', 'site_city'])->limit(26)
-                    ->tooltip(fn (Dossier $r) => mb_strlen((string) $r->title) > 26 ? $r->title : null)
-                    // Client et commune sous le titre : une colonne de moins, la commune reste cherchable.
-                    ->description(fn (Dossier $r) => Str::limit(collect([$r->client?->display_name, $r->site_city])->filter()->implode(' · '), 30)),
                 TextColumn::make('procedure')->label('Proc.')->badge()->formatStateUsing(fn (Procedure $state) => $state->value === 'PC_ARCHI' ? 'PC + archi' : $state->value)
                     ->toggleable(),
                 TextColumn::make('site_city')->label('Commune')->searchable()->limit(18)

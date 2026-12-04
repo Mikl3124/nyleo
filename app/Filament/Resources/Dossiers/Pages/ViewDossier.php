@@ -9,7 +9,9 @@ use App\Filament\Resources\Dossiers\DossierResource;
 use App\Filament\Resources\Dossiers\PieceRequestActions;
 use App\Filament\Resources\Quotes\QuoteResource;
 use App\Filament\Support\DeleteActions;
+use App\Filament\Support\SendEmailAction;
 use App\Filament\Widgets\ClientTrackingWidget;
+use App\Models\Document;
 use App\Models\Dossier;
 use App\Notifications\PortalLink;
 use App\Services\DossierWorkflow;
@@ -115,6 +117,24 @@ class ViewDossier extends ViewRecord
                     Notification::make()->title('Plans envoyés au client')->success()->send();
                 }),
 
+            // Le client a demandé une modification par téléphone ou par e-mail : on la note sur la dernière version des plans.
+            Action::make('changeRequest')->label('Modification demandée')->icon(Heroicon::OutlinedPencil)->color('gray')
+                ->visible(fn () => $this->latestPlan() !== null)
+                ->modalHeading('Noter une demande de modification des plans')
+                ->modalDescription(fn () => 'Notée sur « '.$this->latestPlan()?->displayName().' ». Le client ne reçoit aucun message. Quand les plans sont corrigés, utilise « Renvoyer les plans modifiés ».')
+                ->modalSubmitActionLabel('Enregistrer')
+                ->schema([Textarea::make('feedback')->label('Modification demandée')->rows(4)->required()->maxLength(3000)
+                    ->placeholder('Ex. Déplacer la porte-fenêtre côté jardin, toiture en bac acier')])
+                ->action(function (array $data) {
+                    DossierWorkflow::adminRecordsChangeRequest($this->latestPlan(), $data['feedback']);
+                    Notification::make()->title('Demande de modification notée')->success()->send();
+                    $this->refreshFormData([]);
+                }),
+
+            SendEmailAction::forRevisedPlans($d)
+                ->color(fn () => $d->documents()->whereNotNull('change_requested_at')->exists() && $d->status === DossierStatus::PlansEnCours ? 'primary' : 'gray')
+                ->visible(fn () => $this->latestPlan() !== null && filled($d->client->email)),
+
             Action::make('deposit')->label('Déposé en mairie')->icon(Heroicon::OutlinedBuildingLibrary)->color('primary')
                 ->visible(fn () => in_array($d->status, [DossierStatus::PlansValides, DossierStatus::PlansEnCours, DossierStatus::PlansAValider], true))
                 ->modalDescription('Le client est prévenu et voit la date limite de décision dans son espace.')
@@ -183,6 +203,13 @@ class ViewDossier extends ViewRecord
             ])->label('Plus')->button()->color('gray'),
             EditAction::make()->color('gray'),
         ];
+    }
+
+    /** Dernière version des plans déposée par Mickaël dans ce dossier. */
+    private function latestPlan(): ?Document
+    {
+        return $this->record->documents()->where('category', DocumentCategory::Plan->value)
+            ->where('uploaded_by', '!=', 'client')->orderByDesc('version')->orderByDesc('id')->first();
     }
 
     protected function getFooterWidgets(): array

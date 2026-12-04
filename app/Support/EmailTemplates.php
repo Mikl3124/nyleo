@@ -11,6 +11,7 @@ use App\Models\Invoice;
 use App\Models\Quote;
 use App\Services\CardPayment;
 use App\Services\Numbering;
+use App\Services\PlanAccess;
 
 /**
  * Textes d'envoi des devis et factures, repris des e-mails que Mickaël envoyait à la main
@@ -38,6 +39,21 @@ TXT;
 Bonjour,
 
 Les plans établis pour votre {procedure} sont prêts : vous pouvez les consulter en ligne grâce au bouton « Voir les plans » ci-dessous. Si ces documents correspondent à vos attentes, je procéderai, comme convenu, au dépôt de la demande à réception du règlement de la facture {numero} relative à ma prestation ({montant}), jointe à ce message.
+
+{reglement}
+
+Je vous remercie par avance pour votre retour.
+TXT;
+
+    /** Renvoi des plans après une demande de modification (bouton « Renvoyer les plans modifiés » du dossier). */
+    public const REVISED_SUBJECT = 'Plans {sigle} {nature} modifiés';
+
+    public const REVISED_BODY = <<<'TXT'
+Bonjour,
+
+Suite à votre demande, j'ai modifié les plans de votre {procedure}. {acces_plans}
+
+{facture}
 
 {reglement}
 
@@ -129,6 +145,34 @@ TXT;
         return [
             'subject' => self::subject($subject, $vars, $invoice->type->label().' '.$number),
             'body' => self::body($body, $vars),
+        ];
+    }
+
+    /**
+     * Texte du renvoi des plans modifiés. Avec une facture à régler : elle est rappelée, avec les moyens de paiement.
+     *
+     * @return array{subject: string, body: string}
+     */
+    public static function forRevisedPlans(Dossier $dossier, ?Invoice $invoice = null): array
+    {
+        $s = CompanySetting::current();
+        $texts = $invoice ? [$invoice->subject, ...$invoice->lines->pluck('label')->all()] : [];
+        // Plans protégés : bouton « Voir les plans » dans l'e-mail. Sinon ils partent en pièce jointe.
+        $online = ! PlanAccess::unlocked($dossier);
+        $vars = self::common($dossier, $dossier->client, $texts) + [
+            '{acces_plans}' => $online
+                ? 'Vous pouvez consulter la nouvelle version en ligne grâce au bouton « Voir les plans » ci-dessous.'
+                : 'Vous trouverez la nouvelle version en pièce jointe.',
+            '{facture}' => $invoice
+                ? "Si ces plans vous conviennent, je procéderai, comme convenu, au dépôt de la demande à réception du règlement de la facture {$invoice->number} relative à ma prestation (".money($invoice->remaining()).'), jointe à ce message.'
+                : 'Si ces plans vous conviennent, merci de me le confirmer par retour de mail.',
+            '{reglement}' => $invoice ? self::paymentBlock($s, (string) $invoice->number, $invoice->card_payment && CardPayment::enabled()) : '',
+        ];
+        $vars['{infos_cerfa}'] = '';
+
+        return [
+            'subject' => self::subject(self::REVISED_SUBJECT.($invoice ? ' + facture' : ''), $vars, 'Plans modifiés'),
+            'body' => self::body(self::REVISED_BODY, $vars),
         ];
     }
 

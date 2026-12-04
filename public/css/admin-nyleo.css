@@ -92,6 +92,11 @@
 
 /* ---------- Liste des dossiers : tout voir d'un coup d'œil ---------- */
 .nyleo-col-next{min-width:12rem;max-width:17rem;font-size:.875rem;line-height:1.35}
+/* Liste des dossiers : « NOM Prénom - Ville » en gros, le nom en capitales grasses. */
+.nyleo-col-client{min-width:15rem}
+.nyleo-col-client .nyleo-client,.nyleo-col-client .fi-ta-text-item-label{font-size:1.0625rem;line-height:1.25;color:var(--ny-ink)}
+.nyleo-col-client strong{font-family:var(--ny-display);font-weight:800;font-size:1.1875rem;letter-spacing:.01em;text-transform:uppercase}
+.nyleo-col-client .nyleo-client-city{color:var(--ny-ink-2);white-space:nowrap}
 .fi-ta-header-cell{white-space:nowrap}
 .fi-ta-table .fi-ta-cell:not(.fi-ta-selection-cell),.fi-ta-table .fi-ta-header-cell{padding-inline:.65rem}
 .fi-ta-table .fi-ta-cell:first-child,.fi-ta-table .fi-ta-header-cell:first-child{padding-inline-start:1.25rem}

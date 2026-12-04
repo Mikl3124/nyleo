@@ -133,6 +133,44 @@ class DossierWorkflow
         ));
     }
 
+    /**
+     * Modification demandée par téléphone ou par e-mail, notée par le dessinateur : même effet que la demande
+     * faite par le client dans son espace, sans alerte ni message au client. Possible aussi sur des plans déjà validés.
+     */
+    public static function adminRecordsChangeRequest(Document $plan, string $feedback): void
+    {
+        $feedback = trim($feedback);
+        $plan->forceFill(['change_requested_at' => now(), 'client_feedback' => $feedback])->save();
+        $dossier = $plan->dossier;
+        // Avant le dépôt, le dossier repasse en « Plans en cours ». Après le dépôt, le statut suit la mairie : on n'y touche pas.
+        if (in_array($dossier->status, [DossierStatus::PlansAValider, DossierStatus::PlansValides], true)) {
+            $dossier->update(['status' => DossierStatus::PlansEnCours]);
+        }
+        $dossier->log('modification_demandee', "Modification demandée sur {$plan->displayName()} (notée par Mickaël) : {$feedback}", false);
+    }
+
+    /**
+     * Plans modifiés renvoyés au client (DocumentMailer::sendRevisedPlans) : visibles dans son espace, et,
+     * si la validation est demandée, à valider comme une première version.
+     *
+     * @param  iterable<Document>  $plans
+     */
+    public static function revisedPlansSent(Dossier $dossier, iterable $plans, bool $askValidation): void
+    {
+        $names = [];
+        foreach ($plans as $plan) {
+            $plan->forceFill(['visible_to_client' => true] + ($askValidation
+                ? ['requires_validation' => true, 'validated_at' => null, 'change_requested_at' => null] : []))->save();
+            $names[] = $plan->displayName();
+        }
+        if ($askValidation && in_array($dossier->status, [
+            DossierStatus::DevisSigne, DossierStatus::PiecesAttendues, DossierStatus::PlansEnCours, DossierStatus::PlansValides,
+        ], true)) {
+            $dossier->update(['status' => DossierStatus::PlansAValider]);
+        }
+        $dossier->log('plans_envoyes', 'Plans modifiés envoyés : '.implode(', ', $names), true);
+    }
+
     /** Dépôt en mairie : calcule la date de décision tacite et prévient le client. */
     public static function markDeposited(Dossier $dossier, Carbon $date, ?string $number, ?string $channel, ?string $receiptPath = null): void
     {

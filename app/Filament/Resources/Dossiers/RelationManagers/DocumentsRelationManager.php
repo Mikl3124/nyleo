@@ -57,12 +57,13 @@ class DocumentsRelationManager extends RelationManager
                 TextColumn::make('category')->label('Type')->badge()->formatStateUsing(fn (DocumentCategory $state) => $state->label()),
                 TextColumn::make('uploaded_by')->label('Ajouté par')->formatStateUsing(fn ($state) => $state === 'client' ? 'Client' : 'Toi'),
                 IconColumn::make('visible_to_client')->label('Visible client')->boolean(),
+                // Une modification demandée après la validation prime sur « Validé ».
                 TextColumn::make('validation')->label('Validation')->state(fn (Document $r) => match (true) {
+                    $r->hasPendingChangeRequest() => 'Modification demandée',
                     (bool) $r->validated_at => 'Validé le '.$r->validated_at->format('d/m'),
-                    (bool) $r->change_requested_at => 'Modification demandée',
                     $r->requires_validation => 'En attente du client',
                     default => null,
-                })->badge()->color(fn (Document $r) => $r->validated_at ? 'success' : ($r->change_requested_at ? 'danger' : 'warning')),
+                })->badge()->color(fn (Document $r) => $r->hasPendingChangeRequest() ? 'danger' : ($r->validated_at ? 'success' : 'warning')),
                 TextColumn::make('access')->label('Accès client')->badge()
                     ->state(fn (Document $r) => $r->category === DocumentCategory::Plan && $r->uploaded_by !== 'client'
                         ? (PlanAccess::isProtected($r) ? 'Consultation seule' : 'Téléchargeable') : null)
@@ -106,6 +107,18 @@ class DocumentsRelationManager extends RelationManager
                     ->action(function (Document $record, array $data) {
                         DossierWorkflow::submitPlans($record, $data['message'] ?? null);
                         Notification::make()->title('Plans envoyés au client')->success()->send();
+                    }),
+                // Demande reçue par téléphone ou par e-mail : notée ici, sans message au client.
+                Action::make('changeRequest')->label('Modification demandée')->icon(Heroicon::OutlinedPencil)->color('gray')
+                    ->visible(fn (Document $r) => $r->category === DocumentCategory::Plan && $r->uploaded_by !== 'client')
+                    ->modalHeading('Noter une demande de modification')
+                    ->modalDescription('Le client ne reçoit aucun message. Quand les plans sont corrigés, utilise « Renvoyer les plans modifiés » en haut du dossier.')
+                    ->modalSubmitActionLabel('Enregistrer')
+                    ->fillForm(fn (Document $r) => ['feedback' => $r->hasPendingChangeRequest() ? $r->client_feedback : null])
+                    ->schema([Textarea::make('feedback')->label('Modification demandée')->rows(4)->required()->maxLength(3000)])
+                    ->action(function (Document $record, array $data) {
+                        DossierWorkflow::adminRecordsChangeRequest($record, $data['feedback']);
+                        Notification::make()->title('Demande de modification notée')->success()->send();
                     }),
                 Action::make('download')->label('Télécharger')->icon(Heroicon::OutlinedArrowDownTray)->color('gray')
                     ->url(fn (Document $r) => route('admin.documents.download', [$r, 'telecharger' => 1])),
