@@ -6,7 +6,6 @@
     $isCredit = $invoice->isCreditNote();
     $toPay = ! $isCredit && in_array($invoice->status->value, ['emise', 'partiellement_payee'], true) && $invoice->remaining() > 0;
     $cardUrl = $toPay ? \App\Services\CardPayment::url($invoice) : null;
-    $qr = $toPay && $company->iban ? \App\Support\PaymentQr::svg($invoice, $company->snapshot()) : null;
 @endphp
 <p><a href="{{ $invoice->dossier ? route('portal.dossiers.show', $invoice->dossier) : route('portal.home') }}">← Retour à mon dossier</a></p>
 <h1>{{ $invoice->type->label() }} {{ $invoice->number }}</h1>
@@ -26,14 +25,8 @@
             @endif
             @if ($company->iban)
                 <div class="pay-transfer" @if ($cardUrl) style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)" @endif>
-                    @if ($qr)
-                        <img class="pay-qr" src="{{ $qr }}" alt="QR code de virement de {{ money($invoice->remaining()) }}" width="150" height="150">
-                    @endif
                     <div>
                         <strong>Par virement</strong>
-                        @if ($qr)
-                            <br>Scannez avec l'application de votre banque : le montant, l'IBAN et la référence sont déjà remplis.
-                        @endif
                         <br>IBAN : <strong>{{ \App\Support\PaymentQr::formatIban($company->iban) }}</strong>
                         @if ($company->bic)
                             <br>BIC : {{ $company->bic }}

@@ -46,9 +46,6 @@ class InvoiceSent extends ClientNotification
         $mail->action('Consulter ma facture', $url);
         $this->downloads($mail, [['label' => 'Télécharger la facture (PDF)', 'url' => MailTracking::downloadUrl($i)]]);
         $this->track($mail, $notifiable, ['invoice' => $i->id, 'dossier' => $i->dossier_id]);
-        if ($s->iban && $i->dossier) {
-            $mail->line('Dans votre espace client, un QR code permet aussi de payer par virement depuis l\'application de votre banque.');
-        }
 
         $this->recap($mail, [
             'Projet' => self::project($i->dossier),

@@ -89,7 +89,7 @@ class PaymentQrTest extends TestCase
         $this->assertSame(PaymentQr::payload($invoice, $company), (string) $decoded);
     }
 
-    public function test_invoice_pdf_has_no_qr_code_but_client_space_shows_it(): void
+    public function test_invoice_pdf_and_client_space_show_no_qr_code(): void
     {
         $invoice = $this->issuedInvoice();
         $company = $invoice->company_snapshot;
@@ -104,8 +104,9 @@ class PaymentQrTest extends TestCase
             ->get(route('portal.invoices.show', $invoice))
             ->assertOk()
             ->assertSee('Payer ma facture')
-            ->assertSee('data:image/svg+xml;base64,', false)
-            ->assertSee("Scannez avec l'application de votre banque", false)
+            ->assertDontSee('data:image/svg+xml;base64,', false)
+            ->assertDontSee('Scannez avec')
+            ->assertDontSee('QR code')
             ->assertSee('FR14 2004 1010 0505 0001 3M02 606');
     }
 
