@@ -61,6 +61,38 @@ class Document extends Model
         return $this->requires_validation && ! $this->validated_at && ! $this->change_requested_at;
     }
 
+    /** Plans remplacés : une version plus récente a été transmise au client dans le même dossier. */
+    public function isSuperseded(): bool
+    {
+        if ($this->category !== DocumentCategory::Plan || ! $this->version) {
+            return false;
+        }
+
+        return $this->supersedingPlan() !== null;
+    }
+
+    /** La version la plus récente qui remplace ces plans, ou null. */
+    public function supersedingPlan(): ?Document
+    {
+        if ($this->category !== DocumentCategory::Plan || ! $this->version) {
+            return null;
+        }
+        $plans = $this->relationLoaded('dossier') && $this->dossier?->relationLoaded('documents')
+            ? $this->dossier->documents
+            : static::where('dossier_id', $this->dossier_id)->where('category', DocumentCategory::Plan->value)->get();
+
+        return $plans
+            ->filter(fn (Document $d) => $d->category === DocumentCategory::Plan && $d->visible_to_client
+                && $d->uploaded_by !== 'client' && $d->version > $this->version)
+            ->sortByDesc('version')->first();
+    }
+
+    /** Le client peut encore valider ces plans ou demander une modification (jamais une version remplacée). */
+    public function isClientActionable(): bool
+    {
+        return $this->isAwaitingValidation() && ! $this->isSuperseded();
+    }
+
     /** Une modification a été demandée et n'a pas été suivie d'une validation. */
     public function hasPendingChangeRequest(): bool
     {

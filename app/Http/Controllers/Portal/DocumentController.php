@@ -100,7 +100,7 @@ class DocumentController extends Controller
     public function validatePlan(Request $request, Document $document)
     {
         $this->authorizeDocument($request, $document);
-        abort_unless($document->isAwaitingValidation(), 403);
+        abort_unless($document->isClientActionable(), 403);
         DossierWorkflow::clientValidatesPlans($document);
 
         return back()->with('status', 'Merci ! Les plans sont validés. Vous allez recevoir la facture par e-mail ; je déposerai le dossier en mairie dès réception du règlement.');
@@ -109,7 +109,7 @@ class DocumentController extends Controller
     public function requestChange(Request $request, Document $document)
     {
         $this->authorizeDocument($request, $document);
-        abort_unless($document->isAwaitingValidation(), 403);
+        abort_unless($document->isClientActionable(), 403);
         $data = $request->validate(['feedback' => ['required', 'string', 'max:3000']], [], ['feedback' => 'modifications souhaitées']);
         DossierWorkflow::clientRequestsChanges($document, $data['feedback']);
 

@@ -50,7 +50,15 @@
     </div>
 @endif
 
-@if ($document->isAwaitingValidation() && ! ($needsBirth ?? false))
+@if ($newer = $document->supersedingPlan())
+    <div class="replaced" role="note">
+        <span class="replaced-icon" aria-hidden="true">↻</span>
+        <span class="replaced-body"><strong>Ancienne version</strong><span>Ces plans ont été modifiés : ils sont remplacés par la version {{ $newer->version }}.</span></span>
+        <a class="btn small secondary" href="{{ route('portal.documents.view', $newer) }}">Voir la version {{ $newer->version }}</a>
+    </div>
+@endif
+
+@if ($document->isClientActionable() && ! ($needsBirth ?? false))
     <div class="card action plan-actions">
         <h2>Ces plans vous conviennent ?</h2>
         <form method="post" action="{{ route('portal.documents.validate', $document) }}" onsubmit="return confirm('Confirmez-vous que les plans vous conviennent ?')">

@@ -4,7 +4,11 @@
 @php
     $company = \App\Models\CompanySetting::current();
     $pendingQuote = $dossier->quotes->first(fn ($q) => $q->isSignable());
-    $plansToValidate = $dossier->documents->filter(fn ($d) => $d->isAwaitingValidation());
+    $plansToValidate = $dossier->documents->filter(fn ($d) => $d->isClientActionable())->sortByDesc('version');
+    // Anciennes versions de plans, remplacées avant d'avoir été validées : une ligne grisée, plus rien à faire dessus.
+    $replacedPlans = $dossier->documents
+        ->filter(fn ($d) => $d->visible_to_client && $d->uploaded_by !== 'client' && $d->requires_validation && ! $d->validated_at && $d->isSuperseded())
+        ->sortByDesc('version');
     $unpaid = $dossier->invoices->filter(fn ($i) => in_array($i->status->value, ['emise', 'partiellement_payee']));
     // L'envoi de photos est facultatif : jamais une étape, jamais bloquant, possible tant que le dossier est ouvert.
     $canUpload = ! in_array($dossier->status->value, ['accorde', 'refuse', 'abandonne']);
@@ -85,6 +89,18 @@
     </div>
 @endforeach
 
+@foreach ($replacedPlans as $plan)
+    @php($newer = $plan->supersedingPlan())
+    <div class="replaced" role="note">
+        <span class="replaced-icon" aria-hidden="true">↻</span>
+        <span class="replaced-body">
+            <strong><s>{{ $plan->displayName() }}</s> <span class="badge">Modifiés</span></strong>
+            <span>Remplacés par la version {{ $newer->version }} le {{ $newer->created_at->format('d/m/Y') }}. Plus rien à faire sur cette version.</span>
+        </span>
+        @if (\App\Services\PlanAccess::isProtected($plan))<a class="replaced-link" href="{{ route('portal.documents.view', $plan) }}">Revoir</a>@endif
+    </div>
+@endforeach
+
 @foreach ($unpaid as $inv)
     {{-- Le détail et les moyens de paiement (carte, virement) sont sur la page de la facture --}}
     <div class="card action">
@@ -122,7 +138,7 @@
                 <li>
                     <span class="doc-icon" aria-hidden="true">{{ match ($doc->category->value) { 'photo' => '📷', 'plan' => '📐', 'recepisse', 'arrete', 'courrier_mairie' => '🏛️', default => '📎' } }}</span>
                     <span class="doc-body"><strong>{{ $doc->displayName() }}</strong><span class="muted">{{ $doc->category->label() }} · {{ $doc->created_at->format('d/m/Y') }}</span></span>
-                    @if ($doc->validated_at)<span class="badge ok">Validé</span>@endif
+                    @if ($doc->isSuperseded())<span class="badge">Remplacé</span>@elseif ($doc->validated_at)<span class="badge ok">Validé</span>@endif
                     @if (\App\Services\PlanAccess::isProtected($doc))
                         <a class="btn small secondary" href="{{ route('portal.documents.view', $doc) }}">Consulter</a>
                     @else

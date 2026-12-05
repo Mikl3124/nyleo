@@ -89,14 +89,15 @@ class PaymentQrTest extends TestCase
         $this->assertSame(PaymentQr::payload($invoice, $company), (string) $decoded);
     }
 
-    public function test_invoice_pdf_and_client_space_show_the_qr_code(): void
+    public function test_invoice_pdf_has_no_qr_code_but_client_space_shows_it(): void
     {
         $invoice = $this->issuedInvoice();
         $company = $invoice->company_snapshot;
 
         $html = view('pdf.invoice', ['invoice' => $invoice->load('lines', 'payments'), 'company' => $company, 'client' => $invoice->client_snapshot])->render();
-        $this->assertStringContainsString('alt="QR code de virement"', $html);
-        $this->assertStringContainsString("Scannez avec l'application de votre banque", $html);
+        $this->assertStringNotContainsString('QR code', $html);
+        $this->assertStringNotContainsString('Scannez avec', $html);
+        $this->assertStringNotContainsString('data:image/png;base64,', $html);
         $this->assertNotEmpty(PdfService::invoice($invoice)->output());
 
         $this->actingAs($invoice->client, 'client')

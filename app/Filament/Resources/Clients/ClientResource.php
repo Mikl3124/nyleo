@@ -149,9 +149,20 @@ class ClientResource extends Resource
             ->defaultSort('created_at', 'desc')
             ->modifyQueryUsing(fn (Builder $query) => $query->withSignedQuoteFlag())
             ->columns([
-                TextColumn::make('display_name')->label('Client')
-                    ->searchable(['last_name', 'first_name', 'company_name'])->sortable(['last_name'])
-                    ->description(fn (Client $r) => $r->type === 'professionnel' ? 'Professionnel' : null),
+                // « NOM Prénom », nom en capitales et en gros, en premier (demande de Mickaël, 2026-12-04), comme dans la liste des dossiers.
+                TextColumn::make('display_name')->label('Client')->html()
+                    ->state(fn (Client $r) => new \Illuminate\Support\HtmlString(
+                        '<span class="nyleo-client"><strong>'.e($r->upper_name ?: '—').'</strong>'
+                        .($r->list_first_name !== '' ? ' '.e($r->list_first_name) : '').'</span>'
+                    ))
+                    ->searchable(['last_name', 'first_name', 'company_name'])
+                    ->sortable(query: fn (Builder $query, string $direction) => $query
+                        ->orderByRaw("case when type = 'professionnel' and company_name <> '' then company_name else last_name end ".($direction === 'desc' ? 'desc' : 'asc'))
+                        ->orderBy('first_name', $direction === 'desc' ? 'desc' : 'asc'))
+                    ->description(fn (Client $r) => $r->type === 'professionnel'
+                        ? trim('Professionnel'.(($r->company_name && trim($r->first_name.' '.$r->last_name) !== '') ? ' · '.trim($r->first_name.' '.$r->last_name) : ''))
+                        : null)
+                    ->extraAttributes(['class' => 'nyleo-col-client']),
                 TextColumn::make('prospect')->label('')
                     ->state(fn (Client $r) => $r->isProspect() ? 'Prospect' : null)
                     ->badge()->color('warning')

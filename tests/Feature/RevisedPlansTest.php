@@ -246,4 +246,42 @@ class RevisedPlansTest extends TestCase
             ->sortTable('client_city')
             ->assertCanSeeTableRecords([$dossier, $other], inOrder: true);
     }
+
+    public function test_replaced_plans_are_shown_greyed_out_and_can_no_longer_be_validated(): void
+    {
+        [$dossier, $v1] = $this->makeDossier();
+        $v1->forceFill(['requires_validation' => true, 'visible_to_client' => true])->save();
+        Storage::disk('local')->put('dossiers/plan-v2.pdf', '%PDF v2');
+        $v2 = $dossier->documents()->create(['category' => DocumentCategory::Plan, 'name' => 'Plans DP', 'path' => 'dossiers/plan-v2.pdf', 'uploaded_by' => 'admin']);
+        $v2->forceFill(['requires_validation' => true, 'visible_to_client' => true])->save();
+
+        $this->assertTrue($v1->refresh()->isSuperseded());
+        $this->assertFalse($v1->isClientActionable());
+        $this->assertTrue($v2->refresh()->isClientActionable());
+
+        $this->actingAs($dossier->client, 'client');
+        $html = $this->get(route('portal.dossiers.show', $dossier))->assertOk()
+            ->assertSee('Remplacés par la version 2')
+            ->getContent();
+        $this->assertSame(1, substr_count($html, 'vérifier vos plans</h2>'));
+        $this->assertStringContainsString(route('portal.documents.validate', $v2), $html);
+        $this->assertStringNotContainsString(route('portal.documents.validate', $v1).'"', $html);
+
+        $this->post(route('portal.documents.validate', $v1))->assertForbidden();
+        $this->post(route('portal.documents.change', $v1), ['feedback' => 'x'])->assertForbidden();
+        $this->assertNull($v1->refresh()->validated_at);
+    }
+
+    public function test_client_list_shows_name_in_capitals_first(): void
+    {
+        [$dossier] = $this->makeDossier();
+        $this->actingAs($this->admin);
+
+        Livewire::test(\App\Filament\Resources\Clients\Pages\ListClients::class)
+            ->assertSeeHtml('<span class="nyleo-client"><strong>MARTIN</strong> Jean</span>')
+            ->sortTable('display_name')
+            ->assertCanSeeTableRecords([$dossier->client])
+            ->searchTable('martin')
+            ->assertCanSeeTableRecords([$dossier->client]);
+    }
 }
