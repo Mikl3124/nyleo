@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\Invoices\Pages\EditInvoice;
 use App\Mail\DocumentMail;
+use App\Models\User;
 use App\Models\Client;
 use App\Models\CompanySetting;
 use App\Models\Dossier;
@@ -20,6 +22,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class CardPaymentTest extends TestCase
@@ -194,5 +197,22 @@ class CardPaymentTest extends TestCase
         DocumentMailer::sendInvoice($invoice, ['to' => $invoice->client->email] + $template);
 
         Mail::assertSent(DocumentMail::class, fn (DocumentMail $m) => $m->payUrl === null && str_contains($m->body, 'par carte bancaire'));
+    }
+
+    public function test_admin_can_copy_the_card_payment_link_from_the_invoice_page(): void
+    {
+        $this->actingAs(User::factory()->create(['email' => 'mickael@example.com']));
+
+        $draft = $this->invoice(issue: false);
+        Livewire::test(EditInvoice::class, ['record' => $draft->id])->assertActionHidden('cardLink');
+
+        $noCard = $this->invoice(card: false);
+        Livewire::test(EditInvoice::class, ['record' => $noCard->id])->assertActionHidden('cardLink');
+
+        $invoice = $this->invoice();
+        Livewire::test(EditInvoice::class, ['record' => $invoice->id])
+            ->assertActionVisible('cardLink')
+            ->mountAction('cardLink')
+            ->assertSchemaStateSet(fn (array $state) => $this->assertStringContainsString('/paiement/facture/'.$invoice->id, $state['url']) ?? []);
     }
 }

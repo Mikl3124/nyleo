@@ -73,6 +73,16 @@ class EditInvoice extends EditRecord
                         ->success()->send();
                     $this->redirect(InvoiceResource::getUrl('edit', ['record' => $inv]));
                 }),
+            Action::make('cardLink')->label('Lien de paiement')->icon(Heroicon::OutlinedLink)->color('gray')
+                ->visible(fn () => CardPayment::available($inv))
+                ->modalHeading('Lien de paiement par carte')
+                ->modalDescription('À copier dans un SMS, un e-mail ou une messagerie. Le client paie le reste dû sans se connecter. Lien valable 120 jours.')
+                ->fillForm(fn () => ['url' => CardPayment::url($inv)])
+                ->schema([
+                    TextInput::make('url')->hiddenLabel()->readOnly()->copyable(copyMessage: 'Lien copié'),
+                ])
+                ->modalSubmitAction(false)
+                ->modalCancelActionLabel('Fermer'),
             Action::make('pdf')->label('PDF')->icon(Heroicon::OutlinedArrowDownTray)->color('gray')
                 ->url(fn () => route('admin.invoices.pdf', $inv))->openUrlInNewTab(),
             ActionGroup::make([
