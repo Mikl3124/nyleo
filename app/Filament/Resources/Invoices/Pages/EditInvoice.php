@@ -47,6 +47,20 @@ class EditInvoice extends EditRecord
                 before: fn () => $inv->isDraft() ? $this->save(shouldRedirect: false, shouldSendSavedNotification: false) : null,
                 after: fn () => $this->redirect(InvoiceResource::getUrl('edit', ['record' => $inv])),
             ),
+            Action::make('issue')->label('Émettre sans envoyer')->icon(Heroicon::OutlinedCheckBadge)->color('gray')
+                ->visible(fn () => $inv->isDraft())
+                ->requiresConfirmation()
+                ->modalDescription('La facture reçoit son numéro définitif et ne pourra plus être modifiée (seulement annulée par un avoir). Aucun e-mail n\'est envoyé.')
+                ->action(function () use ($inv) {
+                    $this->save(shouldRedirect: false, shouldSendSavedNotification: false);
+                    try {
+                        InvoiceService::issue($inv->refresh(), notify: false);
+                        Notification::make()->title($inv->title().' émise')->success()->send();
+                    } catch (\Throwable $e) {
+                        Notification::make()->title($e->getMessage())->danger()->send();
+                    }
+                    $this->redirect(InvoiceResource::getUrl('edit', ['record' => $inv]));
+                }),
             InvoiceResource::paymentAction()->record($inv)->after(fn () => $this->redirect(InvoiceResource::getUrl('edit', ['record' => $inv]))),
             Action::make('cardPayment')
                 ->label(fn () => $inv->card_payment ? 'Retirer le paiement par carte' : 'Proposer le paiement par carte')
@@ -62,20 +76,6 @@ class EditInvoice extends EditRecord
             Action::make('pdf')->label('PDF')->icon(Heroicon::OutlinedArrowDownTray)->color('gray')
                 ->url(fn () => route('admin.invoices.pdf', $inv))->openUrlInNewTab(),
             ActionGroup::make([
-                Action::make('issue')->label('Émettre sans envoyer')->icon(Heroicon::OutlinedCheckBadge)
-                    ->visible(fn () => $inv->isDraft())
-                    ->requiresConfirmation()
-                    ->modalDescription('La facture reçoit son numéro définitif et ne pourra plus être modifiée (seulement annulée par un avoir). Aucun e-mail n\'est envoyé.')
-                    ->action(function () use ($inv) {
-                        $this->save(shouldRedirect: false, shouldSendSavedNotification: false);
-                        try {
-                            InvoiceService::issue($inv->refresh(), notify: false);
-                            Notification::make()->title($inv->title().' émise')->success()->send();
-                        } catch (\Throwable $e) {
-                            Notification::make()->title($e->getMessage())->danger()->send();
-                        }
-                        $this->redirect(InvoiceResource::getUrl('edit', ['record' => $inv]));
-                    }),
                 Action::make('remind')->label('Relancer maintenant')->icon(Heroicon::OutlinedBellAlert)
                     ->visible(fn () => in_array($inv->status, [InvoiceStatus::Emise, InvoiceStatus::PartiellementPayee], true) && $inv->client->email)
                     ->requiresConfirmation()
